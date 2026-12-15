@@ -432,7 +432,7 @@
           <li>Your colored territory is safe. Leave it and you draw a glowing line across the wild land or the water.</li>
           <li>Come back to <b>your territory</b> to close the loop — reaching the <b>coast</b> from inland, or landing on it from the water, closes it too. But traveling <b>along the coast itself</b> draws an exposed line, just like wild land, until you get back to your territory. Any enclosed land or water with <b>no police officer inside</b> becomes yours — including the capital, if it's inside your loop.</li>
           <li>You <b>can't box yourself in with your own line</b>: if a step would seal you in with no way back to your territory or the coast, the game stops you before you take it. Steer another way, sail around, or retrace your line.</li>
-          <li>Little <b>coins</b> pop up around the map, themed to the region you're playing — rubles around Moscow, euros around Paris, and so on. Run over them to collect them, then spend them below on <b>burglar disguises</b> and whole new <b>themes</b>.</li>
+          <li>Big shiny <b>coins</b> pop up around the map, themed to the region you're playing — rubles around Moscow, euros around Paris, and so on. Run over or brush past them to collect them, then spend them below on <b>burglar disguises</b> and whole new <b>themes</b>.</li>
           <li>If a police officer is inside the land or water you surround, that ground stays wild and the officer is <b>trapped</b> in there, bouncing off your territory.</li>
           <li>Police bounce off your territory, but your line is not safe yet: if an officer <b>catches you while you're outside your territory</b> — or <b>grabs the line you're still drawing</b> — you're caught. Close the loop before an officer reaches your line.</li>
           <li>Changed your mind? Steer back along your own line to <b>retrace it</b> and retreat.</li>
@@ -1853,6 +1853,11 @@
         monsters = [];
         var n = level().monsters, spd = level().speed * 2 / Math.SQRT2;
         var guard = 0;
+        // Chasers are a mixed bunch: each one gets the next skin tone and
+        // hair color in turn (starting at a random point), so a level never
+        // fields officers who all look the same.
+        var skinOffset = Math.floor(Math.random() * 6);
+        var hairOffset = Math.floor(Math.random() * 6);
         while (monsters.length < n && guard++ < 8000) {
           var cx = Math.floor(Math.random() * COLS);
           var cy = Math.floor(Math.random() * ROWS);
@@ -1874,6 +1879,8 @@
             vx: (Math.random() < 0.5 ? -1 : 1) * spd,
             vy: (Math.random() < 0.5 ? -1 : 1) * spd,
             color: MONSTER_COLORS[monsters.length % MONSTER_COLORS.length],
+            skin: (skinOffset + monsters.length) % 6,
+            hair: (hairOffset + monsters.length * 2 + 1) % 6,
             phase: Math.random() * Math.PI * 2,
             r: 0.76
           });
@@ -1881,7 +1888,7 @@
       }
 
       /* ================= coins ================= */
-      // A little themed coin pops up somewhere wild — land, island or
+      // A big themed coin pops up somewhere wild — land, island or
       // water — never in claimed territory, on a line, or on the capital
       // (that would give it away). Run over it to collect it.
       function spawnCoin() {
@@ -1898,7 +1905,7 @@
           });
           monsters.forEach(function (m) {
             var dx = m.x - (cx + 0.5), dy = m.y - (cy + 0.5);
-            if (dx * dx + dy * dy < 9) ok = false;
+            if (dx * dx + dy * dy < 16) ok = false;
           });
           coins.forEach(function (cn) {
             var dx = cn.x - cx, dy = cn.y - cy;
@@ -1911,10 +1918,14 @@
       }
       function collectCoinAt(p) {
         for (var i = coins.length - 1; i >= 0; i--) {
-          if (coins[i].x === p.x && coins[i].y === p.y) {
-            coins.splice(i, 1);
+          // Generous pickup radius matching the coin's big drawn size:
+          // brushing past it (even a row above or below) collects it,
+          // no need to land exactly on its cell.
+          var cdx = coins[i].x - p.x, cdy = coins[i].y - p.y;
+          if (cdx * cdx + cdy * cdy <= 2.6) {
+            var got = coins.splice(i, 1)[0];
             coinBalance++;
-            burst(p.x + 0.5, p.y + 0.5, coinTheme().main, 16);
+            burst(got.x + 0.5, got.y + 0.5, coinTheme().main, 16);
             sfxCoin();
             updateCoinHud();
             updateAvatarShop();
@@ -2842,20 +2853,33 @@
         ctx.globalAlpha = 1;
       }
 
-      // Little themed coins popping up around the map: a spinning coin in
+      // Big themed coins popping up around the map: a spinning coin in
       // the region's currency colors, with its symbol stamped on it.
+      // Drawn about three cells across with a pulsing glow so they are
+      // easy to spot and easy to grab.
       function drawCoins(now) {
         var theme = coinTheme();
         coins.forEach(function (cn) {
           var pop = Math.max(0, Math.min(1, (now - cn.born) / 280));
           var scale = pop < 1 ? 0.4 + 0.6 * pop + Math.sin(pop * Math.PI) * 0.25 : 1;
-          var bob = Math.sin(now / 320 + cn.phase) * cellPx * 0.14;
+          var bob = Math.sin(now / 320 + cn.phase) * cellPx * 0.22;
           var x = (cn.x + 0.5) * cellPx, y = (cn.y + 0.5) * cellPx + bob;
-          var R = cellPx * 0.78 * scale;
-          var squash = 0.55 + 0.45 * Math.abs(Math.cos(now / 420 + cn.phase));
+          var R = cellPx * 1.6 * scale;
+          var squash = 0.72 + 0.28 * Math.abs(Math.cos(now / 420 + cn.phase));
           ctx.save();
           ctx.translate(x, y);
-          // soft shadow / glow so the coin reads on land and water
+          // pulsing glow halo so the coin stands out on land and water
+          var pulse = 1 + 0.1 * Math.sin(now / 260 + cn.phase);
+          ctx.beginPath();
+          ctx.fillStyle = "rgba(251,191,36,.30)";
+          ctx.arc(0, 0, R * 1.28 * pulse, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.beginPath();
+          ctx.strokeStyle = "rgba(255,255,255,.75)";
+          ctx.lineWidth = Math.max(1.5, cellPx * 0.16);
+          ctx.arc(0, 0, R * 1.28 * pulse, 0, Math.PI * 2);
+          ctx.stroke();
+          // soft shadow under the coin
           ctx.beginPath();
           ctx.fillStyle = "rgba(10,18,38,.28)";
           ctx.ellipse(0, R * 0.95, R * 0.8, R * 0.28, 0, 0, Math.PI * 2);
@@ -2924,7 +2948,8 @@
         }
         g.closePath(); g.fillStyle = fill; g.fill();
       }
-      var SKIN_TONES = ["#f6c48b", "#c68642", "#8d5524", "#ffe0bd", "#a9714b", "#6f4423"];
+      var SKIN_TONES = ["#ffe0bd", "#8d5524", "#f6c48b", "#6f4423", "#c68642", "#a9714b"];
+      var HAIR_COLORS = ["#2b2118", "#6b4423", "#d9a441", "#9aa3ad", "#a33b20", "#14100d"];
 
       // The five cellar flowers, drawn top-down where they popped up.
       // The next one to step on pulses; ones already danced on get a tick.
@@ -2970,7 +2995,8 @@
         var facing = m.vx < 0 ? -1 : 1;
         var step = Math.sin(now / 85 + m.phase);
         var bob = Math.abs(Math.sin(now / 85 + m.phase)) * R * 0.07;
-        var skin = SKIN_TONES[Math.floor(m.phase * 10) % SKIN_TONES.length];
+        var skin = SKIN_TONES[(typeof m.skin === "number" ? m.skin : Math.floor(m.phase * 10)) % SKIN_TONES.length];
+        var hair = HAIR_COLORS[(typeof m.hair === "number" ? m.hair : 0) % HAIR_COLORS.length];
         var uniform = guard ? "#c62828" : "#1e3a8a";
         var uniformDark = guard ? "#8e1414" : "#172554";
         g.save();
@@ -3057,6 +3083,10 @@
         g.arc(ex, hy + R * 0.2, R * 0.18, Math.PI * 0.15, Math.PI * 0.85); g.stroke();
         figEllipse(g, -R * 0.38, hy + R * 0.18, R * 0.13, R * 0.09, "rgba(244,114,182,.5)");
         figEllipse(g, R * 0.38, hy + R * 0.18, R * 0.13, R * 0.09, "rgba(244,114,182,.5)");
+        // hair at the sides of the head, under the cap — some wear a bun
+        if ((m.hair || 0) % 3 === 0) figCircle(g, -facing * R * 0.55, hy - R * 0.42, R * 0.22, hair);
+        figEllipse(g, -R * 0.52, hy - R * 0.18, R * 0.16, R * 0.34, hair);
+        figEllipse(g, R * 0.52, hy - R * 0.18, R * 0.16, R * 0.34, hair);
         if (guard) {
           // tall bearskin hat with a gold badge
           figRR(g, -R * 0.52, hy - R * 1.18, R * 1.04, R * 0.95, R * 0.34, "#1f2430", "rgba(0,0,0,.5)");
@@ -3627,7 +3657,8 @@
           figCircle(g, 262, 30, 17, "#fde68a");
         }
         var fakeP = { body: "#2dd4bf", dark: "#0f766e", light: "#99f6e4", id: 0 };
-        var fakeM = { vx: -1, vy: 0, color: "#dc2626", phase: 1.1 };
+        var fakeM = { vx: -1, vy: 0, color: "#dc2626", phase: 1.1,
+                      skin: theme === "princess" ? 4 : 2, hair: theme === "princess" ? 1 : 2 };
         g.save(); g.translate(102, 84);
         drawPlayerFigure(g, 34, fakeP, { x: 1, y: 0 }, 0, false, theme, "burglar");
         g.restore();
@@ -3774,7 +3805,7 @@
           hint.innerHTML = "Steer with <b>arrow keys</b>, <b>WASD</b>, or <b>swipe</b> on the map. " +
             level().capital + " isn't marked and there are no names on the map — use the country borders: it's where it really is in " + level().country +
             ". Loop back to your territory or reach the coast to claim enclosed ground — water counts too, and you can sail on it — and sneak into " +
-            level().capital + " plus " + targetPct() + "% of the map to win. Grab the little " +
+            level().capital + " plus " + targetPct() + "% of the map to win. Grab the big shiny " +
             coinTheme().name + " coins for disguises and themes. You can't box yourself in with your own line, but a " + chaserNoun() + " who touches you or grabs your line will catch you.";
         } else if (mode === "coop") {
           hint.innerHTML = "<b class='p1'>Player 1:</b> WASD or swipe the <b>left half</b>. " +
@@ -4012,7 +4043,7 @@
       function updateAvatarShop() {
         var theme = coinTheme();
         $("avatar-sub").textContent =
-          "Collect the little " + theme.name + " coins (" + theme.symbol + ") popping up on the " +
+          "Collect the big shiny " + theme.name + " coins (" + theme.symbol + ") popping up on the " +
           level().region + " map — you have " + coinBalance + ". Spend them here to change " +
           "your little burglar's disguise; bought disguises stay yours across levels." +
           (selectedTheme === "burglar" ? "" : " (Disguises show in the Cozy Burglar theme.)");
